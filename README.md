@@ -1,22 +1,37 @@
 # SecureRAG
 
-SecureRAG is a permission-aware, multi-tenant retrieval-augmented generation system. The current implementation includes **Phases 1–8**, including secure ingestion, tenant-authorized retrieval, citation-aware answer generation, persistent audit logging, and tenant-scoped document permission management. Frontend work remains out of scope.
+SecureRAG is a permission-aware, multi-tenant retrieval-augmented generation system. The current implementation covers **Phases 1–10**, including secure ingestion, tenant-authorized retrieval, citation-aware answer generation, persistent audit logging, tenant-scoped document permission management, a background permission-synchronization worker, and a React + Vite + TypeScript web application.
 
 ## Technology stack
 
-Python 3.12+, FastAPI, Uvicorn, PostgreSQL, SQLAlchemy 2.x, Psycopg 3, Alembic, PyJWT, pwdlib with Argon2id, Qdrant, Pydantic Settings, PyMuPDF, Sentence Transformers, Hugging Face Transformers, Docker Compose, pytest, and HTTPX.
+- **Backend**: Python 3.12+, FastAPI, Uvicorn, PostgreSQL, SQLAlchemy 2.x, Psycopg 3, Alembic, PyJWT, pwdlib with Argon2id, Qdrant, Pydantic Settings, PyMuPDF, Sentence Transformers, Hugging Face Transformers, Docker Compose, pytest, and HTTPX.
+- **Frontend**: React 19, Vite, TypeScript, TanStack React Query, React Router, React Hook Form, Zod, Tailwind CSS, and Vitest + Testing Library.
 
 ## Architecture
 
-`app.main` creates the FastAPI application and manages its lifecycle. `app.config` centralizes environment settings. `app.auth`, `app.tenants`, `app.documents`, and `app.permissions` serve authentication, tenant, document, and document permission operations. `app.retrieval` applies tenant filtering in Qdrant and authoritative PostgreSQL ACL/status checks. `app.generation` uses only the authorized retrieval response to build bounded context, call an OpenAI-compatible provider, and map citations back to actual source metadata. `app.audit` validates, persists, protects, and internally queries tenant-scoped audit events. Permission changes update PostgreSQL and enqueue a coalesced, per-document synchronization task in the same transaction; Qdrant synchronization is a separate, retryable step. Alembic manages schema changes; the application never calls `create_all()` at startup.
+```mermaid
+flowchart LR
+    Browser["Web UI (React + Vite)"] -->|/api/v1| API["FastAPI Backend"]
+    API -->|Auth, Tenants, ACLs, Outbox, Audit| PG[("PostgreSQL")]
+    API -->|PDF Chunk Vectors| Qdrant[("Qdrant")]
+    API -->|Local Embeddings| Embed["Sentence Transformers"]
+    API -->|Authorized Context Only| LLM["OpenAI-compatible LLM"]
+    Worker["Permission Sync Worker"] -->|SKIP LOCKED Outbox| PG
+    Worker -->|ACL Payload Sync| Qdrant
+```
+
+`app.main` creates the FastAPI application and manages its lifecycle. `app.config` centralizes environment settings. `app.auth`, `app.tenants`, `app.documents`, and `app.permissions` serve authentication, tenant, document, and document permission operations. `app.retrieval` applies tenant filtering in Qdrant and authoritative PostgreSQL ACL/status checks. `app.generation` uses only the authorized retrieval response to build bounded context, call an OpenAI-compatible provider, and map citations back to actual source metadata. `app.audit` validates, persists, protects, and internally queries tenant-scoped audit events. Permission changes update PostgreSQL and enqueue a coalesced, per-document synchronization task in the same transaction; Qdrant synchronization is attempted inline and retried periodically by `app.worker`. Alembic manages schema changes; the application never calls `create_all()` at startup.
 
 ## Folder structure
 
 ```text
 SecureRAG/
 ├── backend/app/{api,audit,auth,database,documents,generation,permissions,retrieval,tenants,users}/
-├── backend/alembic/versions/ (users, tenants, documents, audit logs, permissions)
+├── backend/app/worker.py
+├── backend/alembic/versions/ (users, tenants, documents, audit logs, permissions, rate limits)
 ├── backend/tests/
+├── frontend/src/{app,components,features,lib,styles,test}/
+├── scripts/{e2e_smoke.ps1,package_release.py}
 ├── alembic.ini
 ├── backend/requirements.txt
 ├── backend/Dockerfile
@@ -28,11 +43,12 @@ SecureRAG/
 
 ## Prerequisites
 
-- Python 3.11 or later (container uses Python 3.12)
+- Python 3.11 or later (container and CI use Python 3.12)
+- Node.js 20.19+ and npm (for the frontend)
 - Docker Desktop with Compose
 - Windows PowerShell
 
-Node.js is not needed in this backend-only phase. Local PostgreSQL and Qdrant installations are optional when using Compose.
+Local PostgreSQL and Qdrant installations are optional when using Compose.
 
 ## Installation (PowerShell)
 
@@ -233,7 +249,68 @@ An empty private ACL (`is_public: false`, empty role and user arrays) denies acc
 
 PostgreSQL is authoritative for retrieval authorization. Each replacement commits the document ACL, `permission_updated_at`, and a unique per-tenant/document `document_permission_sync` outbox row in one database transaction. The route then attempts Qdrant synchronization using a filter requiring both the verified tenant ID and document ID. The update changes only ACL payload fields and uploader metadata; chunk text, IDs, and vectors are untouched. A confirmed Qdrant update marks the outbox complete. On Qdrant failure the task remains `PENDING` with a sanitized code and attempt count; the API returns the new PostgreSQL permissions with that pending status. Revocation is effective immediately because Phase 5 rechecks PostgreSQL before returning chunks. New grants may return fewer results until Qdrant catches up.
 
-The internal `process_pending_permission_syncs(session, limit=50)` service can be invoked by a future worker or controlled maintenance process; no public retry endpoint or scheduler is included. It claims tasks with row locking, recovers expired processing leases, coalesces each document to its latest revision, and reloads the current PostgreSQL ACL before each retry. Permission updates and synchronization outcomes use the Phase 7 audit service without storing user IDs from ACL arrays or document contents. Migration `0005_document_permissions` adds the timestamp, outbox, and new audit event types. Downgrade removes the permission structures while retaining the expanded audit event constraint so append-only Phase 8 audit records remain valid.
+The internal `process_pending_permission_syncs(session, limit=50)` service is run periodically by the background worker (`python -m app.worker` and the Compose `worker` service); no public retry endpoint is exposed. It claims tasks with `FOR UPDATE SKIP LOCKED`, recovers expired 5-minute processing leases, coalesces each document to its latest revision, and reloads the current PostgreSQL ACL before each retry. Configure the worker via `PERMISSION_SYNC_INTERVAL_SECONDS` (default `10`, range `1–3600`) and `PERMISSION_SYNC_BATCH_SIZE` (default `50`, range `1–100`). Worker logs record only aggregate counts and exception class names. Permission updates and synchronization outcomes use the Phase 7 audit service without storing user IDs from ACL arrays or document contents. Migration `0005_document_permissions` adds the timestamp, outbox, and new audit event types. Downgrade removes the permission structures while retaining the expanded audit event constraint so append-only Phase 8 audit records remain valid.
+
+## Frontend workspace
+
+The React + Vite + TypeScript application in `frontend/` implements:
+
+- **Authentication**: `/login` and `/register` (`AuthProvider` keeps bearer access tokens strictly in memory—never in `localStorage` or `sessionStorage`).
+- **Tenant & Dashboard**: `/` (create/inspect/update tenant) and `/dashboard` (role-aware overview) with an explicit `ActiveTenantProvider` that scopes React Query keys by tenant ID and cancels/evicts previous tenant queries on switch or logout.
+- **Memberships**: `/memberships` (for `OWNER` and `ADMIN` roles) to list, add, and update member roles or active status.
+- **Documents & Permissions**: `/documents` to upload PDFs (`OWNER`, `ADMIN`, `HR`), paginate documents, refresh persisted status, and replace complete ACLs (`PermissionEditor` for `OWNER` and `ADMIN`, including `503` reconciliation without auto-retrying `PUT`).
+- **Knowledge Search & Grounded Answers**: `/knowledge` to run semantic search (`SearchWorkspace`) and request grounded answers with ordered backend citations (`GenerationPanel`).
+
+Run the frontend locally from `frontend/`:
+
+```powershell
+npm ci
+npm run dev
+```
+
+Vite proxies `/api` requests to `SECURERAG_API_TARGET` (default `http://127.0.0.1:8000`).
+
+## Demo
+
+Run the full stack and try SecureRAG locally in Windows PowerShell:
+
+1. **Configure `.env`**:
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+   Set `POSTGRES_PASSWORD`, a matching `DATABASE_URL` for local commands (e.g. `postgresql+psycopg://securerag:<password>@localhost:5432/securerag`), and a 32+ byte base64 `SECRET_KEY`. Optionally set `LLM_API_KEY` for grounded answer generation (without it, `/generation/answer` returns a safe HTTP `503` or abstention).
+2. **Start PostgreSQL, Qdrant, Backend API, and Permission-Sync Worker**:
+   ```powershell
+   docker compose up --build -d
+   docker compose ps
+   ```
+3. **Apply Alembic migrations** (from repo root):
+   ```powershell
+   $env:PYTHONPATH = (Join-Path (Get-Location) "backend")
+   python -m alembic -c alembic.ini upgrade head
+   ```
+4. **Optional — seed fictional development tenants/users**:
+   ```powershell
+   python -m app.seed_development
+   ```
+5. **Run the automated E2E smoke test**:
+   ```powershell
+   .\scripts\e2e_smoke.ps1
+   ```
+6. **Launch the frontend UI**:
+   ```powershell
+   cd frontend
+   npm ci
+   npm run dev
+   ```
+   Open the Vite URL shown in the terminal, sign in or register an account, create or select a tenant, upload a text-bearing PDF, grant/revoke permissions, and test search and grounded answers on `/knowledge`.
+
+### Known limitations
+
+- **No OCR**: Scanned or image-only PDFs without extractable text are rejected (`PDF_INVALID`).
+- **Synchronous PDF ingestion**: `POST /api/v1/tenants/{tenant_id}/documents/upload` currently extracts, chunks, embeds, and upserts vectors synchronously during the upload request.
+- **No semantic entailment guarantee**: Citation validation verifies label and source metadata integrity against authorized chunks, but cannot mathematically guarantee semantic entailment or eliminate prompt-injection risks in retrieved text.
+- **No pre-expiry token revocation**: Issued JWTs remain valid until `ACCESS_TOKEN_EXPIRE_MINUTES` expires unless the user account is deactivated.
 
 Apply new migrations using the existing Alembic command after updating the environment or container:
 
@@ -262,12 +339,28 @@ The command refuses to run when `APP_ENV=production`. Use only a development pas
 
 ## Testing
 
+Backend unit tests (isolated in-memory SQLite databases and mocks; no live PostgreSQL, Qdrant, or LLM required):
+
 ```powershell
 $env:PYTHONPATH = (Join-Path (Get-Location) "backend")
 python -m pytest backend\tests -q
 ```
 
-Tests use isolated in-memory SQLite databases and mocks; they need no live PostgreSQL, Qdrant, or model download.
+Frontend typecheck, lint, unit tests, and production bundle:
+
+```powershell
+cd frontend
+npm run typecheck
+npm run lint
+npm test
+npm run build
+```
+
+Live end-to-end smoke test (against a running stack with migrations applied):
+
+```powershell
+.\scripts\e2e_smoke.ps1
+```
 
 ## Clean source archive
 
@@ -277,7 +370,7 @@ Create a source-only ZIP and validate its entries with:
 python scripts/package_release.py
 ```
 
-The archive is written to `dist/SecureRAG-phase9.zip`. Packaging uses an explicit source allowlist and rejects environment secret files, private-key material, caches, virtual environments, and temporary artifacts. `.gitignore` and `.dockerignore` also exclude local secrets, but they are not used as the ZIP safety boundary.
+The archive is written to `dist/SecureRAG-phase10.zip`. Packaging uses an explicit source allowlist and rejects environment secret files, private-key material, caches, virtual environments, and temporary artifacts. `.gitignore` and `.dockerignore` also exclude local secrets, but they are not used as the ZIP safety boundary.
 
 ## Troubleshooting
 

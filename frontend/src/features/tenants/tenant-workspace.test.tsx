@@ -88,6 +88,7 @@ describe('tenant and membership workspace', () => {
     await user.type(nameInput, 'Renamed Workspace')
     await user.click(screen.getByRole('button', { name: 'Save tenant details' }))
     expect(await screen.findByText('Tenant details saved.')).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: /Renamed Workspace/ })).toBeInTheDocument()
     const updateCall = fetchMock.mock.calls.find(([path, init]) => String(path) === `/api/v1/tenants/${createdId}` && init?.method === 'PATCH')
     expect(updateCall).toBeDefined()
     const sent = JSON.parse(String(updateCall?.[1]?.body)) as Record<string, unknown>

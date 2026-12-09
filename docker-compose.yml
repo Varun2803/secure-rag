@@ -18,6 +18,14 @@ services:
     restart: unless-stopped
     environment:
       QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:-}
+    command:
+      - /bin/sh
+      - -c
+      - |
+        if [ -z "$$QDRANT__SERVICE__API_KEY" ]; then
+          unset QDRANT__SERVICE__API_KEY
+        fi
+        exec ./entrypoint.sh
     volumes: ["qdrant_data:/qdrant/storage"]
     ports: ["127.0.0.1:${QDRANT_PORT:-6333}:6333"]
     healthcheck:
@@ -55,7 +63,7 @@ services:
                 marker.touch(mode=0o600)
                 os.chown(marker, 10001, 10001, follow_symlinks=False)
     cap_drop: ["ALL"]
-    cap_add: ["CHOWN", "DAC_OVERRIDE"]
+    cap_add: ["CHOWN", "DAC_OVERRIDE", "FOWNER"]
     security_opt: ["no-new-privileges:true"]
     volumes:
       - documents_data:/var/lib/securerag/documents
@@ -126,6 +134,42 @@ services:
     ports: ["127.0.0.1:${BACKEND_PORT:-8000}:8000"]
     depends_on:
       backend-volume-init: {condition: service_completed_successfully}
+      postgres: {condition: service_healthy}
+      qdrant: {condition: service_healthy}
+  worker:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    init: true
+    read_only: true
+    user: "10001:10001"
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    entrypoint: ["python", "-m", "app.worker"]
+    command: []
+    healthcheck:
+      disable: true
+    cpus: ${WORKER_CPUS:-1.0}
+    mem_limit: ${WORKER_MEMORY_LIMIT:-1g}
+    pids_limit: ${WORKER_PIDS_LIMIT:-128}
+    stop_grace_period: ${WORKER_STOP_GRACE_PERIOD:-30s}
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=0700,uid=10001,gid=10001
+    environment:
+      APP_NAME: ${APP_NAME:-SecureRAG}
+      APP_ENV: ${APP_ENV:-development}
+      DEBUG: ${DEBUG:-false}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      TRUSTED_HOSTS: ${TRUSTED_HOSTS:-}
+      SECRET_KEY: ${SECRET_KEY:-}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-securerag}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-securerag}
+      QDRANT_URL: ${QDRANT_CONTAINER_URL:-http://qdrant:6333}
+      QDRANT_API_KEY: ${QDRANT_API_KEY:-}
+      QDRANT_COLLECTION_NAME: ${QDRANT_COLLECTION_NAME:-securerag_chunks}
+      PERMISSION_SYNC_INTERVAL_SECONDS: ${PERMISSION_SYNC_INTERVAL_SECONDS:-10}
+      PERMISSION_SYNC_BATCH_SIZE: ${PERMISSION_SYNC_BATCH_SIZE:-50}
+    depends_on:
       postgres: {condition: service_healthy}
       qdrant: {condition: service_healthy}
 volumes:

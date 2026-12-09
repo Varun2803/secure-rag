@@ -29,7 +29,10 @@ function registrationErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 409) return 'An account with this email already exists.'
     if (error.status === 422) return 'Check the name, email, and password requirements and try again.'
-    if (error.status === 503) return 'Registration is temporarily unavailable. Please try again.'
+    if (error.status === 429) return 'Too many registration attempts. Please wait before trying again.'
+    if (error.status === 502 || error.status === 503 || error.status === 504) {
+      return 'Registration is temporarily unavailable. Please try again.'
+    }
     if (error.kind === 'network') return error.message
   }
   return 'Your account could not be created. Please try again.'

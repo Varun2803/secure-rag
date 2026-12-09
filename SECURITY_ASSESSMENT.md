@@ -1,6 +1,43 @@
-# SecureRAG Phase 9 Security Assessment
+# SecureRAG Security Assessment
 
-## Phase 10.8 — Security hardening and release review (current)
+## Phase 10.9 — Demo-readiness, background worker, and CI security pass (current)
+
+Assessment date: 2026-12-08. This section records the checks performed during the Phase 10.9 pass and supersedes earlier snapshots only for the items re-verified below. This assessment is not a penetration-test certification or production approval.
+
+### Verified in this pass
+
+- **Frontend audit, hardening, and build (`frontend/`)**: Confirmed all authentication, tenant, membership, document upload/status, retrieval, citation-aware generation, and ACL permission-editing routes/screens are implemented with in-memory bearer token handling (`AuthProvider`), zero `localStorage`/`sessionStorage` token persistence, and tenant-scoped React Query keys/cancellation (`ActiveTenantProvider`). Added SPA brand navigation, tenant-rename list cache sync, `useWatch` ACL reactivity, `429`/`502`/`504` feedback, and `<meta name="referrer" content="no-referrer" />` in [index.html](file:///d:/rag/frontend/index.html). Ran `npm run typecheck`, `npm run lint`, `npm test` (**21 files, 145 passed**, including all 137 existing tests plus 8 new tests), and `npm run build` (0 chunk-size warnings) — all passed.
+- **Dependency advisory scan (npm)**: Initial `npm audit` identified 2 vulnerabilities in `frontend/package-lock.json`: `cross-spawn` `7.0.0–7.1.0` (critical, Windows command/argument injection) and `minimatch` `11.0.6–11.0.9` (low). Applied non-major semver updates via `npm audit fix --ignore-scripts` (`cross-spawn 7.0.6 -> 7.1.2`, `minimatch 11.0.9 -> 11.0.11`; `package.json` unchanged). Re-running `npm audit` returned **0 vulnerabilities**, and all frontend checks (`typecheck`, `lint`, `test`, `build`) passed afterward.
+- **Permission-sync worker (`backend/app/worker.py`)**: Implemented periodic execution of `process_pending_permission_syncs` with configurable interval (`PERMISSION_SYNC_INTERVAL_SECONDS`) and batch size (`PERMISSION_SYNC_BATCH_SIZE`), `SIGINT`/`SIGTERM` shutdown, DB/Qdrant resource disposal, `FOR UPDATE SKIP LOCKED` multi-instance concurrency safety (existing outbox service), and sanitized logging (aggregate counts and exception class names only). Added [backend/tests/test_worker.py](backend/tests/test_worker.py): **9 passed** (including real SQLite outbox processing, log-redaction, and standalone `configure_mappers()` verification; `worker.py` registers all SQLAlchemy ORM model modules).
+- **Security header hardening (`backend/app/main.py`)**: Added `Cache-Control: no-store`, `Pragma: no-cache`, and `Permissions-Policy: camera=(), microphone=(), geolocation=()` to all API responses in `RequestCorrelationMiddleware` (verified via [test_request_body_limit.py](file:///d:/rag/backend/tests/security/test_request_body_limit.py) and live HTTP `curl.exe -sI`).
+- **Live stack & E2E verification (`docker compose` + `scripts/e2e_smoke.ps1`)**:
+  - Started `com.docker.backend.exe` and brought up `postgres`, `qdrant`, `backend-volume-init`, `backend`, and `worker` with `postgres`, `qdrant`, and `backend` reporting **healthy** (`127.0.0.1:5432`, `127.0.0.1:6333`, `127.0.0.1:8000`) and `worker` running cleanly (`rag-worker-1` verified against live PostgreSQL via `docker compose exec -T worker python -m app.worker --once`).
+  - Fixed two live Compose blockers discovered during startup: added `FOWNER` to `backend-volume-init`'s `cap_add` in [docker-compose.yml](file:///d:/rag/docker-compose.yml) so `os.chmod(root, 0o750)` succeeds after `os.chown(..., 10001, 10001)`, and unset empty `QDRANT__SERVICE__API_KEY` in the `qdrant` service command when `QDRANT_API_KEY` is blank so Qdrant `v1.13.2` does not reject unauthenticated dev calls with `401`.
+  - Ran `alembic -c alembic.ini upgrade head` against live PostgreSQL (`0006_auth_rate_limits (head)`).
+  - Ran [scripts/e2e_smoke.ps1](file:///d:/rag/scripts/e2e_smoke.ps1) against the live stack (`RunId=928d395ec3ba`): **PASSED** all 8 stages (`/health`, `/health/database`, `/health/vector-db`, two-user/two-tenant registration and login, sample PDF upload, `COMPLETED` ingestion, semantic search, safe `503` on `/generation/answer` without `LLM_API_KEY`, cross-tenant isolation, and immediate ACL revocation).
+  - Revalidated `docker compose config -q` (`postgres`, `qdrant`, `worker`, `backend-volume-init`, `backend`).
+- **Python 3.12 backend test suite & `pip-audit` (in isolated `rag-backend:latest` Linux container)**:
+  - Unpacked the clean release archive (`dist/SecureRAG-phase10.zip`, no `.env`) into an isolated Python `3.12.16` container and ran `python -m pytest backend/tests -vv` under `pytest 9.2.0`: **387 passed in 24.46s, 0 failed, 0 skipped, 0 deselected** (all `TestClient`, audit, rate-limit, security header, configuration, permission, retrieval, generation, and worker tests).
+  - Upgraded `pytest` in [requirements.txt](file:///d:/rag/backend/requirements.txt) to `pytest>=9.0.3,<10.0` (`pytest 9.2.0` resolved) after initial `pip-audit` flagged `pytest 8.4.2` (`PYSEC-2026-1845` / `CVE-2025-71176`); re-running `pip-audit` (`2.10.1`) returned **No known vulnerabilities found** (**0 vulnerabilities**).
+- **Static & packaging checks**:
+  - `python -m compileall -q backend\app backend\tests`: passed.
+  - `python -m pytest backend\tests --collect-only -q`: **387 tests** collected (`378` existing + `9` new worker tests).
+  - `python -m pytest backend\tests\test_documents.py`: **38 passed**.
+  - `docker compose config -q`: passed (`postgres`, `qdrant`, `worker`, `backend-volume-init`, `backend`).
+  - `alembic -c alembic.ini upgrade head --sql` (offline, synthetic `DATABASE_URL`): generated DDL cleanly from `0001_create_users` through `0006_auth_rate_limits`.
+  - [scripts/e2e_smoke.ps1](file:///d:/rag/scripts/e2e_smoke.ps1): PowerShell AST syntax validated and minimal generated PDF verified against `app.documents.pdf.extract_pdf` (1 page, 85 characters).
+  - [.github/workflows/tests.yml](file:///d:/rag/.github/workflows/tests.yml): Added `secret-scan` (`gitleaks/gitleaks-action@v2` with `fetch-depth: 0`), `pip-audit` in `backend-tests`, and `frontend-tests` (`npm ci`, `npm audit`, `typecheck`, `lint`, `test`, `build`); YAML parsed cleanly.
+  - `scripts/package_release.py`: Updated release output to `dist/SecureRAG-phase10.zip` and added frontend sources and `scripts/e2e_smoke.ps1` to the allowlist.
+
+### Unverified / outstanding items
+
+- **Live LLM citation generation & live worker Qdrant ACL retry**: `LLM_API_KEY` was unset during the live E2E run, so `/generation/answer` verified safe `503` fail-closed behavior and post-revocation abstention rather than a live upstream LLM response with citations. Additionally, `worker` executed cleanly against live PostgreSQL with an empty outbox; an end-to-end Compose `worker` retry after a transient Qdrant outage remains covered by unit/SQLite tests rather than a live fault-injection test.
+- **Secret scan (`gitleaks`) & GitHub Actions CI run**: `pip-audit` (`0` vulnerabilities) and `npm audit` (`0` vulnerabilities) both passed locally/in-container; `gitleaks` (`secret-scan` job) was not installed locally on Windows and awaits its first GitHub Actions run alongside the full CI workflow on this commit.
+- **Synchronous PDF ingestion**: PDF extraction, chunking, embedding, and Qdrant upsert still execute synchronously on `POST /api/v1/tenants/{tenant_id}/documents/upload` pending explicit approval to move ingestion to a background worker.
+
+**Current release verdict: Not ready for production — `gitleaks` repository-history CI scan, live LLM provider citation check, and the updated GitHub Actions workflow run remain outstanding.**
+
+## Phase 10.8 — Security hardening and release review
 
 Assessment date: 2026-11-21. This section supersedes Phase 9 conclusions where it describes newer code or verification. This remains a source-code review and automated test assessment, not a penetration-test certification or production validation.
 

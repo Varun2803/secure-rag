@@ -202,4 +202,44 @@ describe('authentication routes and screens', () => {
     expect(await screen.findByRole('heading', { name: 'Tenant workspace' })).toBeInTheDocument()
   })
 
+  it('keeps the in-memory session when clicking the SecureRAG brand link', async () => {
+    const fetchMock = successfulLoginFetch()
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+    renderApp()
+    await user.type(screen.getByLabelText('Email'), 'user@example.test')
+    await user.type(screen.getByLabelText('Password'), 'SecurePassword123!')
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    await screen.findByRole('heading', { name: 'Tenant workspace' })
+
+    const mobileNavigation = screen.getByRole('navigation', { name: 'Mobile workspace navigation' })
+    await user.click(within(mobileNavigation).getByRole('link', { name: 'Dashboard' }))
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('link', { name: /SecureRAG/ }))
+    expect(await screen.findByRole('heading', { name: 'Tenant workspace' })).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
+
+  it('shows sanitized rate-limit messages for HTTP 429 on login and registration', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{"detail":"bucket exhausted"}', { status: 429 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+    renderApp()
+
+    await user.type(screen.getByLabelText('Email'), 'user@example.test')
+    await user.type(screen.getByLabelText('Password'), 'SecurePassword123!')
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many sign-in attempts.')
+
+    await user.click(screen.getByRole('link', { name: 'Create an account' }))
+    await screen.findByRole('heading', { name: 'Create your account' })
+    await user.type(screen.getByLabelText('Full name'), 'Example User')
+    await user.type(screen.getByLabelText('Email'), 'user@example.test')
+    await user.type(screen.getByLabelText('Password'), 'SecurePassword123!')
+    await user.type(screen.getByLabelText('Confirm password'), 'SecurePassword123!')
+    await user.click(screen.getByRole('button', { name: 'Create account' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many registration attempts.')
+  })
+
 })

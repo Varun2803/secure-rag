@@ -129,6 +129,9 @@ class RequestCorrelationMiddleware:
                     (b"x-content-type-options", b"nosniff"),
                     (b"x-frame-options", b"DENY"),
                     (b"referrer-policy", b"no-referrer"),
+                    (b"cache-control", b"no-store"),
+                    (b"pragma", b"no-cache"),
+                    (b"permissions-policy", b"camera=(), microphone=(), geolocation=()"),
                 ])
                 message = {**message, "headers": headers}
             await send(message)

@@ -1,5 +1,5 @@
 import { Layers3, LogOut, ShieldCheck } from 'lucide-react'
-import { Link, Outlet } from 'react-router-dom'
+import { Link, Outlet, useLocation } from 'react-router-dom'
 import { ThemeToggle } from '@/app/providers/theme-provider'
 import { Button } from '@/components/ui/button'
 import { useAuth } from '@/features/auth/auth-context'
@@ -9,12 +9,20 @@ import { GlobalLoading } from '@/components/shared/global-loading'
 export function AppShell() {
   const { user, logout } = useAuth()
   const { tenants, activeTenant, isTenantsLoading, isSwitchingTenant, selectTenant } = useActiveTenant()
+  const { pathname } = useLocation()
+  const canManageMemberships = Boolean(activeTenant && ['OWNER', 'ADMIN'].includes(activeTenant.role))
+  const navLinkClass = (to: string) =>
+    `block rounded-md px-2 py-1.5 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground ${
+      pathname === to ? 'bg-accent text-accent-foreground' : 'text-primary'
+    }`
+  const mobileLinkClass = (to: string) =>
+    `font-medium hover:underline ${pathname === to ? 'underline text-foreground' : 'text-primary'}`
 
   return (
     <div className="min-h-screen bg-background text-foreground">
       <div className="mx-auto flex min-h-screen max-w-[1600px]">
         <aside className="hidden w-64 shrink-0 border-r border-border bg-card/70 p-5 lg:flex lg:flex-col">
-          <a className="flex items-center gap-3 rounded-lg px-2 py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring" href="/">
+          <Link className="flex items-center gap-3 rounded-lg px-2 py-2 outline-none focus-visible:ring-2 focus-visible:ring-ring" to="/">
             <span className="flex size-10 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
               <ShieldCheck aria-hidden="true" className="size-5" />
             </span>
@@ -22,23 +30,24 @@ export function AppShell() {
               <span className="block text-sm font-semibold tracking-tight">SecureRAG</span>
               <span className="block text-xs text-muted-foreground">Secure knowledge workspace</span>
             </span>
-          </a>
+          </Link>
 
-          <div className="mt-12 rounded-xl border border-dashed border-border bg-background/70 p-4">
+          <nav aria-label="Workspace navigation" className="mt-10 rounded-xl border border-dashed border-border bg-background/70 p-4">
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
               <Layers3 aria-hidden="true" className="size-4" />
               Workspace
             </div>
-            <p className="mb-0 mt-3 text-sm leading-6 text-muted-foreground">
-              <Link className="font-medium text-primary hover:underline" to="/">Tenant workspace</Link>
-            </p>
-            <Link className="mt-3 block text-sm font-medium text-primary hover:underline" to="/documents">Documents</Link>
-            <Link className="mt-3 block text-sm font-medium text-primary hover:underline" to="/knowledge">Knowledge Search</Link>
-            {activeTenant && ['OWNER', 'ADMIN'].includes(activeTenant.role) && <Link className="mt-3 block text-sm font-medium text-primary hover:underline" to="/memberships">Manage memberships</Link>}
-          </div>
+            <div className="mt-3 space-y-1">
+              <Link aria-current={pathname === '/dashboard' ? 'page' : undefined} className={navLinkClass('/dashboard')} to="/dashboard">Dashboard</Link>
+              <Link aria-current={pathname === '/' ? 'page' : undefined} className={navLinkClass('/')} to="/">Tenant workspace</Link>
+              <Link aria-current={pathname === '/documents' ? 'page' : undefined} className={navLinkClass('/documents')} to="/documents">Documents</Link>
+              <Link aria-current={pathname === '/knowledge' ? 'page' : undefined} className={navLinkClass('/knowledge')} to="/knowledge">Knowledge Search</Link>
+              {canManageMemberships && <Link aria-current={pathname === '/memberships' ? 'page' : undefined} className={navLinkClass('/memberships')} to="/memberships">Manage memberships</Link>}
+            </div>
+          </nav>
 
           <div className="mt-auto border-t border-border pt-4 text-xs leading-5 text-muted-foreground">
-            Foundation environment
+            Permission-aware RAG workspace
           </div>
         </aside>
 
@@ -66,10 +75,11 @@ export function AppShell() {
             </div>
           </header>
           <nav aria-label="Mobile workspace navigation" className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-card/40 px-4 py-3 text-sm lg:hidden">
-            <Link className="font-medium text-primary hover:underline" to="/">Tenant workspace</Link>
-            <Link className="font-medium text-primary hover:underline" to="/documents">Documents</Link>
-            <Link className="font-medium text-primary hover:underline" to="/knowledge">Knowledge Search</Link>
-            {activeTenant && ['OWNER', 'ADMIN'].includes(activeTenant.role) && <Link className="font-medium text-primary hover:underline" to="/memberships">Manage memberships</Link>}
+            <Link aria-current={pathname === '/dashboard' ? 'page' : undefined} className={mobileLinkClass('/dashboard')} to="/dashboard">Dashboard</Link>
+            <Link aria-current={pathname === '/' ? 'page' : undefined} className={mobileLinkClass('/')} to="/">Tenant workspace</Link>
+            <Link aria-current={pathname === '/documents' ? 'page' : undefined} className={mobileLinkClass('/documents')} to="/documents">Documents</Link>
+            <Link aria-current={pathname === '/knowledge' ? 'page' : undefined} className={mobileLinkClass('/knowledge')} to="/knowledge">Knowledge Search</Link>
+            {canManageMemberships && <Link aria-current={pathname === '/memberships' ? 'page' : undefined} className={mobileLinkClass('/memberships')} to="/memberships">Manage memberships</Link>}
           </nav>
           <main aria-busy={isSwitchingTenant} className="flex-1 px-4 py-8 sm:px-8 sm:py-10">
             <div className="mx-auto w-full max-w-6xl">

@@ -12,6 +12,7 @@ import { MembershipsPage } from '@/features/memberships/memberships-page'
 import { DocumentsPage } from '@/features/documents/documents-page'
 import { KnowledgePage } from '@/features/retrieval/retrieval-page'
 import { useAuth } from '@/features/auth/auth-context'
+import { DashboardPage } from '@/features/dashboard/dashboard-page'
 
 function TenantSessionBoundary({ children }: PropsWithChildren) {
   const { status, user } = useAuth()
@@ -31,6 +32,7 @@ export function App() {
             <Route element={<RequireAuth />}>
               <Route element={<AppShell />}>
                 <Route index element={<TenantWorkspacePage />} />
+                <Route path="dashboard" element={<DashboardPage />} />
                 <Route path="memberships" element={<MembershipsPage />} />
                 <Route path="documents" element={<DocumentsPage />} />
                 <Route path="knowledge" element={<KnowledgePage />} />

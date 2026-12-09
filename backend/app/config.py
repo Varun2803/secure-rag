@@ -105,6 +105,8 @@ class Settings(BaseSettings):
     rag_max_context_tokens: int = 6000
     rag_max_context_chunks: int = 8
     rag_max_answer_tokens: int = 800
+    permission_sync_interval_seconds: float = 10.0
+    permission_sync_batch_size: int = 50
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore", case_sensitive=False)
 
@@ -176,6 +178,10 @@ class Settings(BaseSettings):
             raise ValueError("RAG context limits are outside allowed limits")
         if not 1 <= self.rag_max_answer_tokens <= 16384:
             raise ValueError("RAG_MAX_ANSWER_TOKENS must be between 1 and 16384")
+        if not 1 <= self.permission_sync_interval_seconds <= 3600:
+            raise ValueError("PERMISSION_SYNC_INTERVAL_SECONDS must be between 1 and 3600")
+        if not 1 <= self.permission_sync_batch_size <= 100:
+            raise ValueError("PERMISSION_SYNC_BATCH_SIZE must be between 1 and 100")
         return self
 
 

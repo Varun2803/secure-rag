@@ -6,8 +6,8 @@ import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 import { useActiveTenant } from './active-tenant-context'
 import { createTenant, getTenant, updateTenant } from './api'
-import type { Tenant } from './api'
-import { tenantQueryKey } from './query-keys'
+import type { Tenant, TenantListItem } from './api'
+import { tenantListQueryKey, tenantQueryKey } from './query-keys'
 import { useAuth } from '@/features/auth/auth-context'
 import { ApiError } from '@/lib/api/api-error'
 import { Button } from '@/components/ui/button'
@@ -99,6 +99,9 @@ function TenantDetails({ tenant, tenantId, canManage }: { tenant: Tenant; tenant
     onSuccess: (updated) => {
       form.reset({ name: updated.name, description: updated.description ?? '' })
       queryClient.setQueryData(tenantQueryKey(tenantId, 'details'), updated)
+      queryClient.setQueryData<TenantListItem[]>(tenantListQueryKey, (items) =>
+        items?.map((item) => item.tenant.id === updated.id ? { ...item, tenant: updated } : item),
+      )
     },
   })
 

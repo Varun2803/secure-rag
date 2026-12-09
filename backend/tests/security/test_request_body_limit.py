@@ -199,6 +199,9 @@ def test_full_application_413_has_request_id_and_security_headers():
     assert headers["x-content-type-options"] == "nosniff"
     assert headers["x-frame-options"] == "DENY"
     assert headers["referrer-policy"] == "no-referrer"
+    assert headers["cache-control"] == "no-store"
+    assert headers["pragma"] == "no-cache"
+    assert headers["permissions-policy"] == "camera=(), microphone=(), geolocation=()"
 
 
 def test_chunked_413_keeps_request_id_and_security_headers():
@@ -219,6 +222,9 @@ def test_chunked_413_keeps_request_id_and_security_headers():
     assert headers["x-content-type-options"] == "nosniff"
     assert headers["x-frame-options"] == "DENY"
     assert headers["referrer-policy"] == "no-referrer"
+    assert headers["cache-control"] == "no-store"
+    assert headers["pragma"] == "no-cache"
+    assert headers["permissions-policy"] == "camera=(), microphone=(), geolocation=()"
 
 
 def test_invalid_declared_length_returns_bad_request_with_security_headers():

@@ -24,7 +24,10 @@ function authErrorMessage(error: unknown, stage: 'credentials' | 'profile'): str
   if (stage === 'profile') return 'Sign-in could not be completed. Please try again.'
   if (error instanceof ApiError) {
     if (error.status === 401) return 'Email or password is incorrect.'
-    if (error.status === 503) return 'Authentication is temporarily unavailable. Please try again.'
+    if (error.status === 429) return 'Too many sign-in attempts. Please wait a moment and try again.'
+    if (error.status === 502 || error.status === 503 || error.status === 504) {
+      return 'Authentication is temporarily unavailable. Please try again.'
+    }
     if (error.kind === 'network') return error.message
   }
   return 'Sign-in could not be completed. Please try again.'

@@ -1,7 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { z } from 'zod'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -61,6 +61,7 @@ export function PermissionEditor({ tenantId, documentId, tenantRole }: { tenantI
     enabled: allowed,
   })
   const form = useForm<FormFields>({ resolver: zodResolver(permissionReplacementSchema), defaultValues: { classification: 'INTERNAL', is_public: false, allowed_roles: [], allowed_users: [] } })
+  const watchedValues = useWatch({ control: form.control })
 
   async function reloadAuthoritativePermissions() {
     setReconciliation('loading')
@@ -110,7 +111,7 @@ export function PermissionEditor({ tenantId, documentId, tenantRole }: { tenantI
   if (!permissionQuery.data) return <Card><CardContent className="pt-6"><ErrorState title="Permissions unavailable" message={safePermissionError(permissionQuery.error)} /><Button className="mt-3" variant="outline" onClick={() => void permissionQuery.refetch()}>Retry</Button></CardContent></Card>
 
   const current = permissionQuery.data
-  const currentFormValues = form.getValues()
+  const currentFormValues = { ...form.getValues(), ...watchedValues }
   const sync = readableSyncStatus(current.synchronization_status)
   const activeUsers = (membershipsQuery.data ?? []).filter((membership) => membership.is_active && membership.user.is_active)
 
@@ -151,8 +152,8 @@ export function PermissionEditor({ tenantId, documentId, tenantRole }: { tenantI
           </div>
           <fieldset className="space-y-2">
             <legend className="mb-2 text-sm font-medium">Visibility</legend>
-            <label className="flex items-start gap-2 text-sm"><input disabled={reconciliation === 'loading' || reconciliation === 'failed'} name={`permission-visibility-${documentId}`} type="radio" value="public" checked={currentFormValues.is_public} onChange={() => form.setValue('is_public', true, { shouldDirty: true })} /><span><span className="font-medium">Public within this tenant</span><span className="block text-xs text-muted-foreground">Tenant members may access the document when backend status and tenant checks pass.</span></span></label>
-            <label className="flex items-start gap-2 text-sm"><input disabled={reconciliation === 'loading' || reconciliation === 'failed'} name={`permission-visibility-${documentId}`} type="radio" value="private" checked={!currentFormValues.is_public} onChange={() => form.setValue('is_public', false, { shouldDirty: true })} /><span><span className="font-medium">Private</span><span className="block text-xs text-muted-foreground">Only explicitly granted roles or users can access document content.</span></span></label>
+            <label className="flex items-start gap-2 text-sm"><input disabled={reconciliation === 'loading' || reconciliation === 'failed'} name={`permission-visibility-${documentId}`} type="radio" value="public" checked={currentFormValues.is_public} onChange={() => form.setValue('is_public', true, { shouldDirty: true, shouldValidate: true })} /><span><span className="font-medium">Public within this tenant</span><span className="block text-xs text-muted-foreground">Tenant members may access the document when backend status and tenant checks pass.</span></span></label>
+            <label className="flex items-start gap-2 text-sm"><input disabled={reconciliation === 'loading' || reconciliation === 'failed'} name={`permission-visibility-${documentId}`} type="radio" value="private" checked={!currentFormValues.is_public} onChange={() => form.setValue('is_public', false, { shouldDirty: true, shouldValidate: true })} /><span><span className="font-medium">Private</span><span className="block text-xs text-muted-foreground">Only explicitly granted roles or users can access document content.</span></span></label>
           </fieldset>
           <fieldset>
             <legend className="mb-2 text-sm font-medium">Allowed tenant roles</legend>

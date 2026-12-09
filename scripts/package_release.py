@@ -13,7 +13,7 @@ from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 ARCHIVE_ROOT = "SecureRAG"
-DEFAULT_OUTPUT = ROOT / "dist" / "SecureRAG-phase9.zip"
+DEFAULT_OUTPUT = ROOT / "dist" / "SecureRAG-phase10.zip"
 
 ROOT_FILES = (
     ".github/workflows/tests.yml",
@@ -26,8 +26,24 @@ ROOT_FILES = (
     "docker-compose.yml",
     "pytest.ini",
 )
-SOURCE_DIRS = ("backend/app", "backend/alembic", "backend/tests")
-ADDITIONAL_FILES = ("backend/Dockerfile", "backend/requirements.txt", "scripts/package_release.py")
+SOURCE_DIRS = ("backend/app", "backend/alembic", "backend/tests", "frontend/src")
+ADDITIONAL_FILES = (
+    "backend/Dockerfile",
+    "backend/requirements.txt",
+    "frontend/components.json",
+    "frontend/eslint.config.js",
+    "frontend/index.html",
+    "frontend/package-lock.json",
+    "frontend/package.json",
+    "frontend/postcss.config.js",
+    "frontend/tailwind.config.ts",
+    "frontend/tsconfig.app.json",
+    "frontend/tsconfig.json",
+    "frontend/tsconfig.node.json",
+    "frontend/vite.config.ts",
+    "scripts/e2e_smoke.ps1",
+    "scripts/package_release.py",
+)
 SECRET_ENV_KEYS = {
     "DATABASE_URL",
     "DEV_SEED_PASSWORD",
